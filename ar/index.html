@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Pupazzetto in realtà aumentata</title>
+<title>Fluffy</title>
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:#12303a;color:#eafcfb;font:17px/1.5 system-ui,sans-serif;overflow:hidden;touch-action:none}
@@ -15,16 +15,22 @@ button{font:600 17px system-ui,sans-serif;min-height:52px;border:0;border-radius
 #go{background:#ff7a5c;color:#2a0a02}#go:disabled{opacity:.6}
 label{display:block;text-shadow:0 1px 5px #000}input{display:block;width:100%;height:44px;accent-color:#ff7a5c}
 .row{display:flex;gap:10px}.row button{flex:1}
+#tools{display:grid;gap:12px}#talk{background:#ff7a5c;color:#2a0a02;min-height:60px;font-size:19px}#talk:disabled{opacity:.6}
+#talk.on{background:#eafcfb;color:#12303a}
+#write{display:flex;gap:8px;margin:0}#text{flex:1;min-width:0;height:52px;border:0;border-radius:26px;padding:0 18px;font:17px system-ui,sans-serif;background:#eafcfb;color:#12303a}
+#msg{max-height:32vh;overflow:hidden}
 [hidden]{display:none!important}
 </style></head><body>
 <video id="cam" playsinline muted autoplay></video>
 <canvas id="gl"></canvas>
 <div id="ui">
- <h1 id="title">Pupazzetto in realtà aumentata</h1>
+ <h1 id="title">Parla con Fluffy</h1>
  <p id="msg">Caricamento…</p>
  <button id="look" hidden>Vedi a linee</button>
  <button id="go" disabled>Apri la fotocamera</button>
  <div id="tools" hidden>
+  <button id="talk">Parla con Fluffy</button>
+  <form id="write" hidden><input id="text" type="text" maxlength="300" autocomplete="off" aria-label="Scrivi a Fluffy" placeholder="Scrivi a Fluffy"><button>Invia</button></form>
   <label for="size"><span id="lab">Altezza: 30 cm</span><input id="size" type="range" min="10" max="200" value="30"></label>
   <div class="row"><button id="look2">Linee</button><button id="move">Sposta</button><button id="end">Chiudi</button></div>
  </div>
@@ -41,7 +47,7 @@ const ren=new THREE.WebGLRenderer({canvas:$('gl'),alpha:true,antialias:true});
 ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.xr.enabled=true;ren.xr.setReferenceSpaceType('local');
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,1,.01,30);
 
-/* ---------- Il pupazzetto: alto 1 unità, piedi a y=0 ---------- */
+/* ---------- Fluffy: alto 1 unità, piedi a y=0 ---------- */
 scene.add(new THREE.HemisphereLight('#ffffff','#b08a78',2.1));
 const sun=new THREE.DirectionalLight('#fff2dd',2.2);sun.position.set(1.2,2.5,2);scene.add(sun);
 const jelly=new THREE.Group(),toy=new THREE.Group();jelly.add(toy);
@@ -89,10 +95,14 @@ function style(v){lines=v;solids.forEach(m=>m.visible=!v);wires.forEach(m=>m.vis
 $('look').onclick=$('look2').onclick=()=>style(!lines);
 // Reazioni al tocco, una dopo l'altra
 const names=['salto','saluto','giro','risata'];let act=null,t0=0,next=1,yaw=0,nod=0,turn=0;
+let talk='';
 function react(){if(act)return;act=names[next++%4];t0=performance.now()}
+function gesture(n){act=n;t0=performance.now()}
 const clamp=(v,m)=>Math.max(-m,Math.min(m,v)),eye=new THREE.Vector3();
 function animate(ms){
  const t=ms/1000,S=Math.sin,br=S(t*2.2);let y=0,sq=1+.012*br,open=0,wave=0,spinY=0,up=0,tiltZ=.035*S(t*.9),flop=.06*S(t*1.6);
+ if(talk=='ascolta'){tiltZ=.17+.02*S(t*3);flop=-.2}if(talk=='pensa'){tiltZ=-.13+.03*S(t*2.5);flop=.12*S(t*5)}
+ if(talk=='parla'){open=.16+.75*Math.abs(S(t*9.5)*S(t*5.3+1));tiltZ+=.05*S(t*3.1);wave=.35+.3*S(t*4)}
  if(act){const d={salto:900,saluto:2000,giro:1100,risata:1600}[act],k=(performance.now()-t0)/d;
   if(k>=1)act=null;else{const e=S(Math.PI*k);
    if(act=='salto'){const j=clamp((k-.18)/.64,1);y=j>0&&j<1?.3*4*j*(1-j):0;sq=k<.18?1-.18*S(k/.18*Math.PI):k>.82?1-.2*S((k-.82)/.18*Math.PI):1.06;up=2.2*e;open=.9*e;flop=-.5*S(k*9)}
@@ -107,10 +117,10 @@ function animate(ms){
  const w=Math.atan2(eye.x,eye.z),wrap=a=>Math.atan2(S(a),Math.cos(a));
  if(mode!='cam'&&Math.abs(wrap(w-turn))>.75)turn+=wrap(w-turn)*.04;
  yaw+=(clamp(wrap(w-turn),.8)-yaw)*.08;nod+=(clamp(Math.atan2(eye.y-.65,Math.hypot(eye.x,eye.z)),.5)-nod)*.08;
- head.rotation.set(-nod,yaw,tiltZ);
+ head.rotation.set(-nod-(talk=='pensa'?.22:0),yaw,tiltZ);
  const b=t%3.7,bl=act=='risata'?.18:b<.14?Math.max(.08,Math.abs(b-.07)/.07):1;eyes.forEach(e=>e.scale.y=bl);
  mouth.scale.y=.05+.8*open;mouth.visible=open>.08;smile.visible=!mouth.visible;
- lineCol.value.set(act?'#ffb35c':'#62f0ff')}
+ lineCol.value.set(talk=='ascolta'?'#8dff9a':talk=='pensa'?'#d9a6ff':act||talk=='parla'?'#ffb35c':'#62f0ff')}
 // Ombra morbida sulla superficie
 const sc=document.createElement('canvas');sc.width=sc.height=128;const sg=sc.getContext('2d'),gr=sg.createRadialGradient(64,64,4,64,64,64);
 gr.addColorStop(0,'rgba(0,0,0,.45)');gr.addColorStop(1,'rgba(0,0,0,0)');sg.fillStyle=gr;sg.fillRect(0,0,128,128);
@@ -120,13 +130,71 @@ const holder=new THREE.Group();holder.add(jelly);scene.add(holder);
 const ring=new THREE.Mesh(new THREE.RingGeometry(.085,.1,48).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#8ff3ff'}));
 ring.matrixAutoUpdate=false;ring.visible=false;scene.add(ring);
 
+/* ---------- Dialogo ---------- */
+// Indirizzo dell'IA di Fluffy. Finché è vuoto risponde con le frasi qui sotto.
+const CERVELLO='';
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,synth=window.speechSynthesis;
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const frasi=[
+[/\b(salta|salto|saltare)\b/,['Guarda come salto!'],'salto'],
+[/\b(gira|girati|giravolta|balla|ballare)\b/,['Uiii, mi gira la testa!'],'giro'],
+[/\b(saluta|salutami|salutare)\b/,['Ciao ciao!'],'saluto'],
+[/\b(barzelletta|barzellette|ridere|ridi)\b/,['Cosa fa un coniglio in palestra? Salta gli addominali!','Perché porto sempre la sciarpa? Perché senza mi sento un pupazzo qualunque!','Qual è il colmo per un peluche? Essere stufo, ma imbottito!'],'risata'],
+[/\b(come ti chiami|chi sei|il tuo nome)\b/,['Sono Fluffy! Metà coniglio, metà orsetto, tutto peluche.'],'saluto'],
+[/\b(come stai|come va|tutto bene)\b/,['Benissimo! Sono morbido e ho la sciarpa, cosa potrei volere di più?','Alla grande! E tu come stai?']],
+[/\b(quanti anni)\b/,['Sono nato oggi! Però sono già bravissimo a saltare.'],'salto'],
+[/\b(mangi|mangiare|fame|cibo)\b/,['Vado matto per le carote. Però sono di peluche, quindi le guardo soltanto.']],
+[/\b(ti voglio bene|sei carino|sei bello|bravo|carino|bellissimo)\b/,['Così mi fai arrossire! Per fortuna sono già color corallo.'],'risata'],
+[/\b(grazie)\b/,['Prego! Le mie zampe sono sempre a disposizione.']],
+[/\b(buonanotte|notte)\b/,['Buonanotte! Sogni morbidissimi.'],'saluto'],
+[/\b(arrivederci|addio|a dopo|a presto)\b/,['A presto! Io ti aspetto qui.'],'saluto'],
+[/\b(ciao|ehi|salve|buongiorno|buonasera)\b/,['Ciao! Che bello sentirti!','Ehilà! Sono Fluffy!'],'saluto']];
+const storia=[];let rec=null,turnId=0,speakEnd=null;
+function local(q){const l=q.toLowerCase();for(const[r,a,g]of frasi)if(r.test(l)){if(g)gesture(g);return pick(a)}
+ return pick([`Ho sentito: ${q}. A questa non so ancora rispondere, ma ti ascolto!`,`Hai detto: ${q}. Uhm, ci devo pensare con tutta l'imbottitura!`])}
+async function brain(q){if(!CERVELLO){await new Promise(r=>setTimeout(r,500));return local(q)}
+ const l=q.toLowerCase(),g=frasi.slice(0,3).find(f=>f[0].test(l));if(g)gesture(g[2]);
+ const c=new AbortController(),k=setTimeout(()=>c.abort(),20000);
+ try{const r=await fetch(CERVELLO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[...storia,{role:'user',content:q}].slice(-10)}),signal:c.signal});
+  if(!r.ok)throw Error(r.status);const d=await r.json(),a=String(d.testo||'').trim();if(!a)throw Error('vuota');
+  storia.push({role:'user',content:q},{role:'assistant',content:a});storia.splice(0,Math.max(0,storia.length-10));return a}
+ catch(e){return e.message=='429'?'Per oggi ho parlato troppo, devo riposare le orecchie. Riprova più tardi!':'Ops, ho perso il filo. Me lo ridici?'}
+ finally{clearTimeout(k)}}
+function state(v){talk=v;$('talk').classList.toggle('on',v=='ascolta');$('talk').disabled=v=='pensa';
+ $('talk').textContent={ascolta:'Ti ascolto… premi per finire',pensa:'Ci penso…',parla:'Interrompi'}[v]||'Parla con Fluffy'}
+function hush(){turnId++;const r=rec;rec=null;try{r?.abort()}catch(e){}synth?.cancel();speakEnd=null;state('')}
+function speak(a,id){state('parla');say('Fluffy: '+a);let done=false;
+ const end=()=>{if(done||id!=turnId)return;done=true;clearTimeout(k);state('')};
+ let k=setTimeout(end,2500+a.length*130); // se il telefono non avvisa della fine
+ if(!synth){clearTimeout(k);k=setTimeout(end,1200+a.length*60);return}
+ const u=new SpeechSynthesisUtterance(a),v=synth.getVoices().find(v=>/^it/i.test(v.lang));u.lang='it-IT';if(v)u.voice=v;u.pitch=1.65;u.rate=1.05;
+ u.onend=end;u.onerror=()=>{clearTimeout(k);k=setTimeout(end,1200+a.length*60)};speakEnd=u;synth.cancel();synth.speak(u)}
+async function ask(q){const id=++turnId;state('pensa');say('Tu: '+q);const a=await brain(q);if(id==turnId)speak(a,id)}
+function typing(t){$('write').hidden=false;$('talk').hidden=true;say(t)}
+function listen(){hush();if(!SR)return typing('Questo browser non riconosce la voce: scrivi a Fluffy qui sotto.');
+ const r=rec=new SR();let fin='',mid='',err='';r.lang='it-IT';r.interimResults=true;r.maxAlternatives=1;
+ r.onresult=e=>{if(rec!=r)return;const a=[...e.results],f=a.filter(x=>x.isFinal);if(f.length)fin=f[f.length-1][0].transcript;else mid=a.map(x=>x[0].transcript).join(' ');say('Tu: '+(fin||mid))};
+ r.onerror=e=>err=e.error;
+ r.onend=()=>{if(rec!=r)return;rec=null;const q=(fin||mid).trim();if(q)return ask(q.slice(0,300));state('');
+  if(err=='not-allowed'||err=='service-not-allowed'||err=='audio-capture')typing('Il microfono non è disponibile. Consentilo nelle impostazioni del sito, oppure scrivi qui sotto.');
+  else if(err=='network'||err=='language-not-supported')typing('Il riconoscimento vocale non risponde. Intanto puoi scrivere qui sotto.');
+  else say('Non ho sentito niente. Premi e riprova, vicino al telefono.')};
+ try{r.start();state('ascolta');say('Parla pure…')}catch(e){rec=null;state('');say('Il microfono non è partito. Riprova.')}}
+$('talk').onclick=()=>{if(talk=='ascolta')rec?.stop();else if(talk=='parla')hush();else listen()};
+$('write').onsubmit=e=>{e.preventDefault();const q=$('text').value.trim();if(q&&talk!='pensa'){$('text').value='';$('text').blur();hush();ask(q)}};
+synth?.getVoices();addEventListener('pagehide',hush);
+// Il permesso del microfono si chiede prima: dentro la realtà aumentata la richiesta può non comparire
+let micDone=false;
+async function mic(){if(micDone||!SR)return;micDone=true;try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop())}catch(e){}}
+const ready=v=>{$('talk').style.display=$('write').style.display=v?'':'none'};
+
 /* ---------- Stato e comandi ---------- */
 let mode='intro',placed=false,source=null,session=null,stream=null,spin=0,tilt=0,canAR=false,searchT=0;
 const size=()=>$('size').value/100;
 function resize(){if(ren.xr.isPresenting)return;ren.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;if(mode=='intro')cam.setViewOffset(innerWidth,innerHeight,0,innerHeight*.17,innerWidth,innerHeight);else cam.clearViewOffset();cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 $('size').oninput=()=>{$('lab').textContent=`Altezza: ${$('size').value} cm`;if(mode!='intro')holder.scale.setScalar(size())};
-function intro(t){mode='intro';holder.visible=true;holder.position.set(0,0,0);holder.rotation.set(0,0,0);holder.scale.setScalar(1);ring.visible=false;
+function intro(t){hush();mode='intro';holder.visible=true;holder.position.set(0,0,0);holder.rotation.set(0,0,0);holder.scale.setScalar(1);ring.visible=false;
  cam.position.set(0,.5,2.35);cam.rotation.set(0,0,0);turn=0;
  $('title').hidden=$('go').hidden=$('look').hidden=false;$('tools').hidden=true;$('cam').style.display='none';resize();
  if(t)say(t)}
@@ -137,28 +205,31 @@ async function startAR(){
  session.addEventListener('end',()=>{source=null;session=null;placed=false;intro('Sessione chiusa. Puoi riaprire la fotocamera quando vuoi.')});
  session.addEventListener('select',()=>{if(!placed)place();else react()});
  await ren.xr.setSession(session);
- live('ar');$('move').textContent='Sposta';placed=false;holder.visible=false;searchT=performance.now();say(hint);
+ live('ar');$('move').textContent='Sposta';placed=false;holder.visible=false;ready(false);searchT=performance.now();say(hint);
  try{const v=await session.requestReferenceSpace('viewer');source=await session.requestHitTestSource({space:v})}catch(e){source=null}}
 function place(){const c=ren.xr.getCamera(),p=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
  if(ring.visible)holder.position.setFromMatrixPosition(ring.matrix);
  else{const d=new THREE.Vector3(0,0,-1).transformDirection(c.matrixWorld);holder.position.copy(p).addScaledVector(d,1.2);holder.position.y-=size()/2}
  holder.rotation.y=Math.atan2(p.x-holder.position.x,p.z-holder.position.z);
- holder.visible=true;placed=true;turn=0;next=1;ring.visible=false;setTimeout(react,500);say('Toccalo: saluta, gira, ride e salta. Ti segue con lo sguardo.')}
+ holder.visible=true;placed=true;turn=0;next=1;ring.visible=false;ready(true);setTimeout(react,500);say('Premi il pulsante e parlagli. Se lo tocchi, si muove.')}
 async function startCam(){
  if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(new Error,{name:'NoCamera'});
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
  $('cam').srcObject=stream;$('cam').style.display='block';await $('cam').play().catch(()=>{});
- live('cam');$('move').textContent='Centra';cam.position.set(0,0,0);cam.rotation.set(0,0,0);holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0;
- say('Toccalo per farlo muovere, trascina per girarlo. Qui segue lo schermo: non resta fermo nella stanza.')}
+ live('cam');ready(true);$('move').textContent='Centra';cam.position.set(0,0,0);cam.rotation.set(0,0,0);holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0;
+ say('Premi il pulsante e parlagli. Toccalo per farlo muovere, trascina per girarlo.')}
 const why=e=>({NotAllowedError:'Permesso negato. Consenti la fotocamera per questo sito dalle impostazioni del browser, poi riprova.',SecurityError:'Il browser ha bloccato la fotocamera. Controlla che l\'indirizzo inizi con https.',NotFoundError:'Non trovo nessuna fotocamera.',NotReadableError:'La fotocamera è usata da un\'altra app. Chiudila e riprova.',NoCamera:'La fotocamera non è disponibile: la pagina va aperta da un indirizzo https.'}[e.name]||'La fotocamera non è partita ('+e.name+'). Riprova.');
 $('go').onclick=async()=>{$('go').disabled=true;
+ try{if(synth){const u=new SpeechSynthesisUtterance(' ');u.volume=0;synth.speak(u)}}catch(e){}
+ await mic();
+ if(canAR&&navigator.userActivation&&!navigator.userActivation.isActive){say('Microfono a posto. Premi ancora per aprire la fotocamera.');$('go').disabled=false;return}
  try{if(canAR){try{await startAR()}catch(e){if(session){await session.end().catch(()=>{})}
-   if(e.name=='NotAllowedError')throw e;canAR=false;intro('La realtà aumentata completa non è partita. Premi ancora per usare la versione semplice.')}}
+   if(e.name=='NotAllowedError'||e.name=='SecurityError')throw e;canAR=false;intro('La realtà aumentata completa non è partita. Premi ancora per usare la versione semplice.')}}
   else await startCam()}catch(e){intro(why(e))}
  $('go').disabled=false};
-$('move').onclick=()=>{if(mode=='ar'){placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
+$('move').onclick=()=>{if(mode=='ar'){hush();ready(false);placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
 $('end').onclick=()=>{if(session)session.end();else{stream?.getTracks().forEach(x=>x.stop());stream=null;intro('Puoi riaprire la fotocamera quando vuoi.')}};
-// I tocchi sui comandi non devono posizionare il pupazzetto
+// I tocchi sui comandi non devono posizionare Fluffy
 $('tools').addEventListener('beforexrselect',e=>e.preventDefault());
 let drag=null,far=0;$('gl').onpointerdown=e=>{drag=[e.clientX,e.clientY];far=0};addEventListener('pointerup',()=>{if(drag&&far<12&&mode!='ar')react();drag=null});addEventListener('pointercancel',()=>drag=null);
 addEventListener('pointermove',e=>{if(!drag)return;far+=Math.hypot(e.clientX-drag[0],e.clientY-drag[1]);if(mode!='cam'){drag=[e.clientX,e.clientY];return}spin+=(e.clientX-drag[0])*.01;tilt=Math.max(-.7,Math.min(.7,tilt+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]});
@@ -167,11 +238,11 @@ ren.setAnimationLoop((ms,frame)=>{
  animate(ms);
  if(mode=='cam')holder.rotation.set(tilt,spin,0);
  if(mode=='ar'&&frame&&!placed){const hit=source&&frame.getHitTestResults(source)[0],pose=hit&&hit.getPose(ren.xr.getReferenceSpace());
-  ring.visible=!!pose;if(pose){ring.matrix.fromArray(pose.transform.matrix);say('Tocca lo schermo per mettere il pupazzetto sul cerchio.')}
-  else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, il pupazzetto appare davanti a te.');else say(hint)}
+  ring.visible=!!pose;if(pose){ring.matrix.fromArray(pose.transform.matrix);say('Tocca lo schermo per mettere Fluffy sul cerchio.')}
+  else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, Fluffy appare davanti a te.');else say(hint)}
  ren.render(scene,cam)});
 intro();
 try{canAR=!!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar'))}catch(e){}
-say(canAR?'Questo dispositivo supporta la realtà aumentata: il pupazzetto resterà fermo nella stanza e potrai girarci intorno.':'Qui la realtà aumentata completa non è disponibile: vedrai il pupazzetto sopra la fotocamera, e lo giri con il dito.');
+say(canAR?'Questo dispositivo supporta la realtà aumentata: Fluffy resterà fermo nella stanza e potrai girarci intorno.':'Qui la realtà aumentata completa non è disponibile: vedrai Fluffy sopra la fotocamera, e lo giri con il dito.');
 $('go').disabled=false;
 </script></body></html>
