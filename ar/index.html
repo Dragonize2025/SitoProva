@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Fluffy</title>
+<title>Fluffy e Smoky</title>
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:#12303a;color:#eafcfb;font:17px/1.5 system-ui,sans-serif;overflow:hidden;touch-action:none}
@@ -15,7 +15,8 @@ button{font:600 17px system-ui,sans-serif;min-height:52px;border:0;border-radius
 #go{background:#ff7a5c;color:#2a0a02}#go:disabled{opacity:.6}
 label{display:block;text-shadow:0 1px 5px #000}input{display:block;width:100%;height:44px;accent-color:#ff7a5c}
 .row{display:flex;gap:10px}.row button{flex:1}
-#tools{display:grid;gap:12px}#talk{background:#ff7a5c;color:#2a0a02;min-height:60px;font-size:19px}#talk:disabled{opacity:.6}
+#who button[aria-pressed=true]{background:#eafcfb;color:#12303a}
+#tools,#adj{display:grid;gap:12px}#talk{background:#ff7a5c;color:#2a0a02;min-height:60px;font-size:19px}#talk:disabled{opacity:.6}
 #talk.on{background:#eafcfb;color:#12303a}
 #write{display:flex;gap:8px;margin:0}#text{flex:1;min-width:0;height:52px;border:0;border-radius:26px;padding:0 18px;font:17px system-ui,sans-serif;background:#eafcfb;color:#12303a}
 #diag{margin:0;font-size:13px;opacity:.85;text-shadow:0 1px 3px #000}
@@ -27,14 +28,18 @@ label{display:block;text-shadow:0 1px 5px #000}input{display:block;width:100%;he
 <div id="ui">
  <h1 id="title">Parla con Fluffy</h1>
  <p id="msg">Caricamento…</p>
- <button id="look" hidden>Vedi a linee</button>
+ <div class="row" id="who" role="group" aria-label="Scegli il personaggio"><button id="w-fluffy" data-w="fluffy">Fluffy</button><button id="w-smoky" data-w="smoky">Smoky</button></div>
  <button id="go" disabled>Apri la fotocamera</button>
  <div id="tools" hidden>
   <button id="talk">Parla con Fluffy</button>
   <form id="write" hidden><input id="text" type="text" maxlength="300" autocomplete="off" aria-label="Scrivi a Fluffy" placeholder="Scrivi a Fluffy"><button>Invia</button></form>
-  <p id="diag"></p>
+  <div id="adj" hidden>
+  <div class="row" id="depth"><button id="near">Più vicino</button><button id="far">Più lontano</button></div>
   <label for="size"><span id="lab">Altezza: 30 cm</span><input id="size" type="range" min="10" max="200" value="30"></label>
-  <div class="row"><button id="look2">Linee</button><button id="move">Sposta</button><button id="end">Chiudi</button></div>
+  <div class="row"><button id="look2">Linee</button><button id="swap">Chiama Smoky</button></div>
+  <p id="diag"></p>
+  </div>
+  <div class="row"><button id="adjb" aria-expanded="false" aria-controls="adj">Regola</button><button id="move">Sposta</button><button id="end">Chiudi</button></div>
  </div>
 </div>
 <script>
@@ -72,10 +77,12 @@ const wireMat=new THREE.ShaderMaterial({uniforms:{c:lineCol},side:THREE.FrontSid
 function part(to,kind,m,pos,scl=[1,1,1],rot=[0,0,0]){
  const mk=lo=>{const[k,a,b,c]=kind;
   if(k=='s')return lo?new THREE.SphereGeometry(a,9,7):new THREE.SphereGeometry(a,40,28);
+  if(k=='k')return lo?new THREE.ConeGeometry(a,b,6,1):new THREE.ConeGeometry(a,b,24,1);
+  if(k=='w')return new THREE.ExtrudeGeometry(a,{depth:.01,bevelEnabled:!lo,bevelSize:.004,bevelThickness:.004,bevelSegments:2,curveSegments:lo?3:10});
   if(k=='c')return lo?new THREE.CapsuleGeometry(a,b,2,7):new THREE.CapsuleGeometry(a,b,12,28);
   return lo?new THREE.TorusGeometry(a,b,5,c<6?6:12,c):new THREE.TorusGeometry(a,b,16,56,c)};
  const g=new THREE.Group();g.position.set(...pos);g.scale.set(...scl);g.rotation.set(...rot);
- const h=new THREE.Mesh(mk(0),m),lg=mk(1).toNonIndexed(),n=lg.attributes.position.count,bc=new Float32Array(n*3);
+ const h=new THREE.Mesh(mk(0),m),lq=mk(1),lg=lq.index?lq.toNonIndexed():lq,n=lg.attributes.position.count,bc=new Float32Array(n*3);
  for(let i=0;i<n;i++)bc[i*3+i%3]=1;lg.setAttribute('bc',new THREE.BufferAttribute(bc,3));
  const w=new THREE.Mesh(lg,FACE.get(m)||wireMat);w.visible=false;solids.push(h);wires.push(w);g.add(h,w);to.add(g);return g}
 const pivot=(to,x,y,z)=>{const g=new THREE.Group();g.position.set(x,y,z);to.add(g);return g};
@@ -97,35 +104,79 @@ for(const x of[-1,1])part(head,['s',.034],M.pink,[x*.172,.148,.142],[1,.65,.5],[
 const ears=[-1,1].map(x=>{const p=pivot(head,x*.12,.35,-.01);part(p,['c',.056,.13],M.coral,[0,.085,0],[1,1,.62]);part(p,['c',.033,.1],M.pink,[0,.085,.02],[1,1,.6]);return p});
 for(const x of[-1,0,1])part(head,['c',.017,.04],M.dark,[x*.022,.415,.02],[1,1,1],[0,0,-x*.5]);
 toy.scale.setScalar(.92);
+
+/* ---------- Smoky: draghetto, stessa altezza ---------- */
+const toyS=new THREE.Group();jelly.add(toyS);toyS.scale.setScalar(.95);toyS.visible=false;
+Object.assign(M,{mint:plush('#5fcf9f'),mintD:plush('#2f9c78'),mintL:plush('#93e6bf'),flame:plush('#ff9a3d')});
+const bS=pivot(toyS,0,0,0);
+part(bS,['s',.2],M.mint,[0,.285,0],[1.04,1.06,.95]);part(bS,['s',.16],M.cream,[0,.268,.076],[.92,1.1,.8]);
+for(const[y,z,r]of[[.4,-.165,.05],[.31,-.2,.055],[.22,-.205,.045]])part(bS,['k',r,.1],M.flame,[0,y,z],[.5,1,1],[-1.35,0,0]);
+for(const x of[-1,1]){part(toyS,['s',.085],M.mintD,[x*.11,.062,.045],[1,.72,1.35]);for(const c of[-1,0,1])part(toyS,['k',.018,.045],M.cream,[x*.11+c*.042,.035,.155-Math.abs(c)*.012],[1,1,1],[1.5,0,0])}
+const armsS=[-1,1].map(x=>{const p=pivot(bS,x*.17,.4,.03);part(p,['c',.044,.09],M.mint,[0,-.08,0]);part(p,['s',.046],M.mintD,[0,-.14,0]);for(const c of[-1,0,1])part(p,['k',.011,.03],M.cream,[c*.024,-.188,.012],[1,1,1],[Math.PI,0,0]);return p});
+const codaS=[];{let p=pivot(bS,.03,.15,-.13);for(let i=0;i<7;i++){codaS.push(p);part(p,['s',.088-i*.0095],M.mint,[0,0,0],[1,1,1.15]);if(i%2&&i<6)part(p,['k',.028,.06],M.flame,[0,.085-i*.008,0],[.5,1,1]);if(i<6)p=pivot(p,0,0,-.072)}
+ part(p,['k',.06,.11],M.flame,[0,0,-.07],[1,1,.4],[-Math.PI/2,0,0])}
+const ala=new THREE.Shape();ala.moveTo(0,0);ala.quadraticCurveTo(.1,.2,.31,.27);ala.quadraticCurveTo(.26,.17,.29,.08);ala.quadraticCurveTo(.21,.1,.19,-.02);ala.quadraticCurveTo(.12,.03,.07,-.09);ala.quadraticCurveTo(.05,-.03,0,-.07);ala.closePath();
+const aliS=[-1,1].map(x=>{const o=pivot(bS,x*.1,.4,-.15);o.scale.x=x;const p=pivot(o,0,0,0);part(p,['w',ala],M.flame,[0,0,0],[1.15,1.15,1]);part(p,['c',.013,.36],M.mintD,[.16,.165,.005],[1,1,1],[0,0,-.85]);return p});
+const hS=pivot(bS,0,.5,0);
+part(hS,['s',.21],M.mint,[0,.19,0],[1.1,.95,1]);part(hS,['s',.13],M.mintL,[0,.115,.15],[1.15,.72,.95]);
+for(const x of[-1,1]){part(hS,['s',.013],M.ink,[x*.042,.165,.247],[1,.8,.6]);part(hS,['k',.034,.13],M.cream,[x*.1,.415,-.02],[1,1,1],[-.15,0,-x*.35]);part(hS,['s',.03],M.pink,[x*.175,.14,.115],[1,.65,.5],[0,x*.8,0])}
+for(const[y,z,a]of[[.405,.03,-.1],[.385,-.085,-.6],[.3,-.18,-1.1]])part(hS,['k',.042,.09],M.flame,[0,y,z],[.45,1,1],[a,0,0]);
+const smileS=part(hS,['t',.05,.0055,Math.PI],M.ink,[0,.108,.266],[1,.55,1],[.2,0,Math.PI]),mouthS=part(hS,['s',.044],M.mouth,[0,.08,.236],[1.15,.05,.55]);
+part(hS,['k',.011,.028],M.cream,[.034,.072,.262],[1,1,1],[Math.PI,0,0]);
+const eyesS=[-1,1].map(x=>{const e=pivot(hS,x*.092,.238,.17);part(e,['s',.042],M.ink,[0,0,0],[.9,1.12,.62]);part(e,['s',.0135],M.white,[.013,.019,.022]);return e});
+const browS=[-1,1].map(x=>{const p=pivot(hS,x*.094,.308,.158);part(p,['c',.011,.052],M.mintD,[0,0,0],[1,1,1],[0,0,Math.PI/2]);return p});
+const earsS=[-1,1].map(x=>{const p=pivot(hS,x*.205,.215,-.03);part(p,['k',.055,.14],M.flame,[x*.06,.01,0],[1,1,.35],[0,0,-x*1.35]);return p});
+// Fumo: sferette che salgono e svaniscono
+const fumo=Array.from({length:30},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false}));m.visible=false;m.v=new THREE.Vector3();jelly.add(m);return m});
+const fA=new THREE.Vector3(),fB=new THREE.Vector3();let ultimoFumo=0,tFumo=0;
+function sbuffo(n,forza,colore='#c9d2d6',r=.03){hS.updateWorldMatrix(true,false);fA.set(0,.1,.28);hS.localToWorld(fA);jelly.worldToLocal(fA);fB.set(0,.1,0);hS.localToWorld(fB);jelly.worldToLocal(fB);fB.subVectors(fA,fB).normalize();
+ for(const m of fumo){if(n<=0)break;if(m.visible)continue;n--;m.visible=true;m.vita=0;m.dura=.7+Math.random()*.7;m.r=r*(.7+Math.random()*.7);m.position.copy(fA);m.v.copy(fB).multiplyScalar(forza*(.6+Math.random()*.6));m.v.x+=(Math.random()-.5)*.12;m.v.y+=.04+Math.random()*.1;m.material.color.set(colore)}}
+function muoviFumo(dt){for(const m of fumo)if(m.visible){m.vita+=dt;const k=m.vita/m.dura;if(k>=1){m.visible=false;continue}m.v.multiplyScalar(1-1.8*dt);m.v.y+=.12*dt;m.position.addScaledVector(m.v,dt);m.scale.setScalar(m.r*(.5+1.9*k));m.material.opacity=.62*(1-k)*Math.min(1,k*8)}}
+
+/* ---------- Scelta del personaggio ---------- */
+const CHARS={
+ fluffy:{nome:'Fluffy',toy,bodyG,arms,head,eyes,mouth,smile,ears,flap:(a,i,f)=>a.rotation.set(.1,0,(i?-1:1)*(.28+f)),pitch:1.65,rate:1.05,names:['salto','saluto','giro','risata']},
+ smoky:{nome:'Smoky',toy:toyS,bodyG:bS,arms:armsS,head:hS,eyes:eyesS,mouth:mouthS,smile:smileS,ears:earsS,flap:(a,i,f)=>a.rotation.set(0,0,(i?1:-1)*f*.9),pitch:.8,rate:1,names:['volo','fuoco','paura','risata']}};
+let chi='fluffy',rig=CHARS.fluffy;try{const c=localStorage.getItem('personaggio');if(CHARS[c])chi=c}catch(e){}
+const altro=()=>CHARS[chi=='fluffy'?'smoky':'fluffy'];
 let lines=false;
-function style(v){lines=v;solids.forEach(m=>m.visible=!v);wires.forEach(m=>m.visible=v);$('look').textContent=v?'Vedi di peluche':'Vedi a linee';$('look2').textContent=v?'Peluche':'Linee'}
-$('look').onclick=$('look2').onclick=()=>style(!lines);
+function style(v){lines=v;solids.forEach(m=>m.visible=!v);wires.forEach(m=>m.visible=v);$('look2').textContent=v?'Normale':'Linee'}
+$('look2').onclick=()=>style(!lines);
 // Reazioni al tocco, una dopo l'altra
-const names=['salto','saluto','giro','risata'];let act=null,t0=0,next=1,yaw=0,nod=0,turn=0;
+let act=null,t0=0,next=1,yaw=0,nod=0,turn=0;
 let talk='';
-function react(){if(act)return;act=names[next++%4];t0=performance.now()}
+function react(){if(act)return;act=rig.names[next++%4];t0=performance.now()}
 function gesture(n){act=n;t0=performance.now()}
 const clamp=(v,m)=>Math.max(-m,Math.min(m,v)),eye=new THREE.Vector3();
 function animate(ms){
- const t=ms/1000,S=Math.sin,br=S(t*2.2);let y=0,sq=1+.012*br,open=0,wave=0,spinY=0,up=0,tiltZ=.035*S(t*.9),flop=.06*S(t*1.6);
+ const t=ms/1000,S=Math.sin,br=S(t*2.2);let y=0,sq=1+.012*br,open=0,wave=0,spinY=0,up=0,tiltZ=.035*S(t*.9),flop=.06*S(t*1.6),su=0,ciglia=.12,ali=.12*S(t*1.9),trema=0,chiusi=0;const dt=Math.min(.1,t-tFumo);tFumo=t;
  if(talk=='ascolta'){tiltZ=.17+.02*S(t*3);flop=-.2}if(talk=='pensa'){tiltZ=-.13+.03*S(t*2.5);flop=.12*S(t*5)}
  if(talk=='parla'){open=.16+.75*Math.abs(S(t*9.5)*S(t*5.3+1));tiltZ+=.05*S(t*3.1);wave=.35+.3*S(t*4)}
- if(act){const d={salto:900,saluto:2000,giro:1100,risata:1600}[act],k=(performance.now()-t0)/d;
+ if(act){const d={salto:900,saluto:2000,giro:1100,risata:1600,fuoco:2800,volo:2600,paura:2600}[act],k=(performance.now()-t0)/d;
   if(k>=1)act=null;else{const e=S(Math.PI*k);
    if(act=='salto'){const j=clamp((k-.18)/.64,1);y=j>0&&j<1?.3*4*j*(1-j):0;sq=k<.18?1-.18*S(k/.18*Math.PI):k>.82?1-.2*S((k-.82)/.18*Math.PI):1.06;up=2.2*e;open=.9*e;flop=-.5*S(k*9)}
    if(act=='saluto'){const f=Math.min(1,k*6,(1-k)*6);wave=f*(2.5+.35*S(t*13));tiltZ=.14*f;open=.45*f}
    if(act=='giro'){spinY=Math.PI*2*(k*k*(3-2*k));up=1.2*e;y=.08*e;flop=.5*e}
-   if(act=='risata'){sq=1+.05*S(t*26)*e;open=(.65+.35*S(t*26))*e;nod+=0;flop=.18*S(t*26)*e}}}
- toy.position.y=y;bodyG.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq));toy.rotation.y=turn+spinY;
- arms[0].rotation.z=-.32-.05*br-up;arms[1].rotation.z=.32+.05*br+Math.max(up,wave);
- ears[0].rotation.set(.1,0,.28+flop);ears[1].rotation.set(.1,0,-.28-flop);tail.rotation.z=.1*S(t*1.8);
+   if(act=='risata'){sq=1+.05*S(t*26)*e;open=(.65+.35*S(t*26))*e;nod+=0;flop=.18*S(t*26)*e}
+   if(act=='fuoco'){ // prende fiato, soffia... ed esce solo fumo
+    if(k<.36){const j=k/.36;sq=1+.09*j;su=.34*j;ciglia=.5;up=.5*j;ali=-.5*j}
+    else if(k<.66){su=-.16;open=1.05;sq=.96;ciglia=.5;up=.3;ali=.5;if(ms-ultimoFumo>55){sbuffo(k<.4?2:1,k<.4?.75:.55,k<.4?'#ff9a3d':'#c9d2d6',k<.4?.014:.034);ultimoFumo=ms}}
+    else{const j=(k-.66)/.34;su=-.1*Math.abs(S(j*9.4));open=.5*Math.abs(S(j*9.4));sq=1-.05*Math.abs(S(j*9.4));ciglia=-.45;if(ms-ultimoFumo>330){sbuffo(1,.3,'#c9d2d6',.022);ultimoFumo=ms}}}
+   if(act=='volo'){const f=Math.min(1,k*4,(1-k)*4);y=f*(.13+.03*S(t*9));ali=f*.85*S(t*34);up=.9*f;tiltZ+=.09*f*S(t*7);open=.4*f;ciglia=.35}
+   if(act=='paura'){const f=Math.min(1,k*9,(1-k)*4);sq=1-.2*f;trema=.006*f*S(t*62);ali=-1.5*f;ciglia=-.55*f;su=-.22*f;up=1.5*f;flop=-.6*f;open=.25*f;chiusi=f*(S(k*20)>-.2?1:0)}}}
+ if(talk=='pensa'&&chi=='smoky'&&ms-ultimoFumo>420){sbuffo(1,.16,'#c9d2d6',.016);ultimoFumo=ms}
+ rig.toy.position.set(trema,y,0);rig.bodyG.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq));rig.toy.rotation.y=turn+spinY;
+ rig.arms[0].rotation.z=-.32-.05*br-up;rig.arms[1].rotation.z=.32+.05*br+Math.max(up,wave);
+ rig.ears.forEach((e,i)=>rig.flap(e,i,flop));tail.rotation.z=.1*S(t*1.8);
+ if(chi=='smoky'){aliS.forEach(p=>p.rotation.set(0,.42+ali,.08*S(t*1.9)));codaS.forEach((p,i)=>p.rotation.set(i?.16:-.12,(i?-.2:-.35)+.09*S(t*1.7-i*.6),0));browS.forEach((p,i)=>p.rotation.z=(i?1:-1)*(talk=='ascolta'?-.15:ciglia))}
+ muoviFumo(dt);
  // Guarda verso chi lo inquadra, e se serve si gira
  const c=ren.xr.isPresenting?ren.xr.getCamera():cam;eye.setFromMatrixPosition(c.matrixWorld);jelly.worldToLocal(eye);
  const w=Math.atan2(eye.x,eye.z),wrap=a=>Math.atan2(S(a),Math.cos(a));
  const lato=wrap(w-turn);yaw+=((Math.abs(lato)>1.9?0:clamp(lato,.8))-yaw)*.06;nod+=(clamp(Math.atan2(eye.y-.65,Math.hypot(eye.x,eye.z)),.5)-nod)*.08;
- head.rotation.set(-nod-(talk=='pensa'?.22:0),yaw,tiltZ);
- const b=t%3.7,bl=act=='risata'?.18:b<.14?Math.max(.08,Math.abs(b-.07)/.07):1;eyes.forEach(e=>e.scale.y=bl);
- mouth.scale.y=.05+.8*open;mouth.visible=open>.08;smile.visible=!mouth.visible;
+ rig.head.rotation.set(-nod-su-(talk=='pensa'?.22:0),yaw,tiltZ);
+ const b=t%3.7,bl=chiusi?.12:act=='risata'?.18:b<.14?Math.max(.08,Math.abs(b-.07)/.07):1;rig.eyes.forEach(e=>e.scale.y=bl);
+ rig.mouth.scale.y=.05+.8*open;rig.mouth.visible=open>.08;rig.smile.visible=!rig.mouth.visible;
  lineCol.value.set(talk=='ascolta'?'#8dff9a':talk=='pensa'?'#d9a6ff':act||talk=='parla'?'#ffb35c':'#62f0ff')}
 // Ombra morbida sulla superficie
 const sc=document.createElement('canvas');sc.width=sc.height=128;const sg=sc.getContext('2d'),gr=sg.createRadialGradient(64,64,4,64,64,64);
@@ -155,29 +206,33 @@ const frasi=[
 [/\b(buonanotte|notte)\b/,['Buonanotte! Sogni morbidissimi.'],'saluto'],
 [/\b(arrivederci|addio|a dopo|a presto)\b/,['A presto! Io ti aspetto qui.'],'saluto'],
 [/\b(ciao|ehi|salve|buongiorno|buonasera)\b/,['Ciao! Che bello sentirti!','Ehilà! Sono Fluffy!'],'saluto']];
-const storia=[];let rec=null,turnId=0,speakEnd=null;
+const GESTI=[[/\b(salta|salto|saltare)\b/,'salto'],[/\b(gira|girati|giravolta|balla|ballare)\b/,'giro'],[/\b(saluta|salutami|salutare)\b/,'saluto']];
+const GESTI_SMOKY=[[/\b(fuoco|fiamm[ae]|sputa|sputare|soffia|brucia|incendi\w*)\b/,'fuoco'],[/\b(vola|volare|voli|ali)\b/,'volo'],[/\b(paura|spavent\w*|buh|bu|mostr[oi]|cucchia\w*|attento|aiuto)\b/,'paura']];
+function mima(x){const l=x.toLowerCase(),g=[...(chi=='smoky'?GESTI_SMOKY:[]),...GESTI].find(f=>f[0].test(l));if(g)gesture(g[1]);return !!g}
+const STORIE={fluffy:[],smoky:[]};let storia=STORIE.fluffy;let rec=null,turnId=0,speakEnd=null;
 function local(q){const l=q.toLowerCase();for(const[r,a,g]of frasi)if(r.test(l)){if(g)gesture(g);return pick(a)}
  return pick([`Ho sentito: ${q}. A questa non so ancora rispondere, ma ti ascolto!`,`Hai detto: ${q}. Uhm, ci devo pensare con tutta l'imbottitura!`])}
 async function brain(q){if(!CERVELLO){await new Promise(r=>setTimeout(r,500));return local(q)}
- const l=q.toLowerCase(),g=frasi.slice(0,3).find(f=>f[0].test(l));if(g)gesture(g[2]);
+ const st=storia,io=chi;const fatto=mima(q);
  const c=new AbortController(),k=setTimeout(()=>c.abort(),20000);
- try{const r=await fetch(CERVELLO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[...storia,{role:'user',content:q}].slice(-10)}),signal:c.signal});
+ try{const r=await fetch(CERVELLO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({personaggio:io,messages:[...st,{role:'user',content:q}].slice(-10)}),signal:c.signal});
   if(!r.ok)throw Error(r.status);const d=await r.json(),a=String(d.testo||'').trim();if(!a)throw Error('vuota');
-  storia.push({role:'user',content:q},{role:'assistant',content:a});storia.splice(0,Math.max(0,storia.length-10));return a}
+  if(io!='fluffy'&&d.personaggio!=io)return 'Il mio cervello non è ancora arrivato! Su Cloudflare va incollata la versione 4.';
+  st.push({role:'user',content:q},{role:'assistant',content:a});st.splice(0,Math.max(0,st.length-10));if(!fatto&&io==chi&&io=='smoky')mima(a);return a}
  catch(e){return e.message=='429'?'Per oggi ho parlato troppo, devo riposare le orecchie. Riprova più tardi!':'Ops, ho perso il filo. Me lo ridici?'}
  finally{clearTimeout(k)}}
 function state(v){talk=v;$('talk').classList.toggle('on',v=='ascolta');$('talk').disabled=v=='pensa';
- $('talk').textContent={ascolta:'Ti ascolto… premi per finire',pensa:'Ci penso…',parla:'Interrompi'}[v]||'Parla con Fluffy'}
+ $('talk').textContent={ascolta:'Ti ascolto… premi per finire',pensa:'Ci penso…',parla:'Interrompi'}[v]||'Parla con '+rig.nome}
 function hush(){turnId++;const r=rec;rec=null;try{r?.abort()}catch(e){}synth?.cancel();speakEnd=null;state('')}
-function speak(a,id){state('parla');say('Fluffy: '+a);let done=false;
+function speak(a,id){state('parla');say(rig.nome+': '+a);let done=false;
  const end=()=>{if(done||id!=turnId)return;done=true;clearTimeout(k);state('')};
  let k=setTimeout(end,2500+a.length*130); // se il telefono non avvisa della fine
  if(!synth){clearTimeout(k);k=setTimeout(end,1200+a.length*60);return}
- const u=new SpeechSynthesisUtterance(a),v=synth.getVoices().find(v=>/^it/i.test(v.lang));u.lang='it-IT';if(v)u.voice=v;u.pitch=1.65;u.rate=1.05;
+ const u=new SpeechSynthesisUtterance(a),v=synth.getVoices().find(v=>/^it/i.test(v.lang));u.lang='it-IT';if(v)u.voice=v;u.pitch=rig.pitch;u.rate=rig.rate;
  u.onend=end;u.onerror=()=>{clearTimeout(k);k=setTimeout(end,1200+a.length*60)};speakEnd=u;synth.cancel();synth.speak(u)}
 async function ask(q){const id=++turnId;state('pensa');say('Tu: '+q);const a=await brain(q);if(id==turnId)speak(a,id)}
 function typing(t){$('write').hidden=false;$('talk').hidden=true;say(t)}
-function listen(){hush();if(!SR)return typing('Questo browser non riconosce la voce: scrivi a Fluffy qui sotto.');
+function listen(){hush();if(!SR)return typing('Questo browser non riconosce la voce: scrivi a '+rig.nome+' qui sotto.');
  const r=rec=new SR();let fin='',mid='',err='';r.lang='it-IT';r.interimResults=true;r.maxAlternatives=1;
  r.onresult=e=>{if(rec!=r)return;const a=[...e.results],f=a.filter(x=>x.isFinal);if(f.length)fin=f[f.length-1][0].transcript;else mid=a.map(x=>x[0].transcript).join(' ');say('Tu: '+(fin||mid))};
  r.onerror=e=>err=e.error;
@@ -189,6 +244,12 @@ function listen(){hush();if(!SR)return typing('Questo browser non riconosce la v
 $('talk').onclick=()=>{if(talk=='ascolta')rec?.stop();else if(talk=='parla')hush();else listen()};
 $('write').onsubmit=e=>{e.preventDefault();const q=$('text').value.trim();if(q&&talk!='pensa'){$('text').value='';$('text').blur();hush();ask(q)}};
 synth?.getVoices();addEventListener('pagehide',hush);
+function scegli(c,mossa=true){hush();chi=c;rig=CHARS[c];storia=STORIE[c];act=null;next=0;for(const k in CHARS)CHARS[k].toy.visible=k==c;fumo.forEach(m=>m.visible=false);
+ try{localStorage.setItem('personaggio',c)}catch(e){}
+ document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w==c));$('title').textContent='Parla con '+rig.nome;$('swap').textContent='Chiama '+altro().nome;
+ $('text').placeholder='Scrivi a '+rig.nome;$('text').setAttribute('aria-label','Scrivi a '+rig.nome);state('');if(mossa)react()}
+$('who').onclick=e=>{const c=e.target.dataset.w;if(c)scegli(c)};
+$('swap').onclick=()=>{scegli(chi=='fluffy'?'smoky':'fluffy');say('Ecco '+rig.nome+'!')};
 // Il permesso del microfono si chiede prima: dentro la realtà aumentata la richiesta può non comparire
 let micDone=false;
 async function mic(){if(micDone||!SR)return;micDone=true;try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop())}catch(e){}}
@@ -202,9 +263,9 @@ addEventListener('resize',resize);resize();
 $('size').oninput=()=>{$('lab').textContent=`Altezza: ${$('size').value} cm`;if(mode!='intro')holder.scale.setScalar(size())};
 function intro(t){hush();mode='intro';holder.visible=true;holder.position.set(0,0,0);holder.rotation.set(0,0,0);holder.scale.setScalar(1);ring.visible=false;
  cam.position.set(0,.5,2.35);cam.rotation.set(0,0,0);turn=0;
- $('title').hidden=$('go').hidden=$('look').hidden=false;$('tools').hidden=true;$('cam').style.display='none';resize();
+ $('title').hidden=$('go').hidden=$('who').hidden=false;$('tools').hidden=true;$('cam').style.display='none';resize();
  if(t)say(t)}
-function live(m){mode=m;resize();$('title').hidden=$('go').hidden=$('look').hidden=true;$('tools').hidden=false;holder.scale.setScalar(size())}
+function live(m){mode=m;resize();$('title').hidden=$('go').hidden=$('who').hidden=true;$('tools').hidden=false;holder.scale.setScalar(size())}
 const hint='Muovi piano il telefono inquadrando il pavimento o un tavolo.';
 // Ancora: tiene Fluffy agganciato alla superficie vera quando il telefono corregge la propria posizione
 let punti=null,dist=0,diagT=0,anchor=null,anchorJob=0,wantAnchor=false,offset=null,stato='',incerto=false,vuoti=0,tentativi=0;const aM=new THREE.Matrix4(),aT=new THREE.Vector3();
@@ -249,14 +310,14 @@ async function startAR(){
  session.addEventListener('end',()=>{source=null;punti=null;session=null;placed=false;memo('');dropAnchor(true);intro('Sessione chiusa. Puoi riaprire la fotocamera quando vuoi.')});
  session.addEventListener('select',()=>{if(!placed)place();else react()});
  await ren.xr.setSession(session);
- live('ar');memo('uso');letti.length=0;$('move').textContent='Sposta';placed=false;holder.visible=false;ready(false);searchT=performance.now();say(hint);
+ live('ar');memo('uso');$('depth').style.display='';letti.length=0;$('move').textContent='Sposta';placed=false;holder.visible=false;ready(false);searchT=performance.now();say(hint);
  try{const v=await session.requestReferenceSpace('viewer');source=await session.requestHitTestSource({space:v});
   try{punti=await session.requestHitTestSource({space:v,entityTypes:['point']})}catch(e){punti=null}}catch(e){source=null}}
 function place(){const c=ren.xr.getCamera(),p=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
  if(ring.visible)holder.position.setFromMatrixPosition(ring.matrix);
  else{const d=new THREE.Vector3(0,0,-1).transformDirection(c.matrixWorld);holder.position.copy(p).addScaledVector(d,1.2);holder.position.y-=size()/2}
  holder.rotation.y=Math.atan2(p.x-holder.position.x,p.z-holder.position.z);
- holder.visible=true;placed=true;dropAnchor();wantAnchor=true;turn=0;next=1;ring.visible=false;ready(true);setTimeout(react,500);say('Premi il pulsante e parlagli. Se lo tocchi, si muove.')}
+ holder.visible=true;placed=true;dropAnchor();wantAnchor=true;turn=0;next=chi=='fluffy'?1:0;ring.visible=false;ready(true);setTimeout(react,500);say('Premi il pulsante e parlagli. Se lo tocchi, si muove.')}
 async function startCam(){
  if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(new Error,{name:'NoCamera'});
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
@@ -272,6 +333,12 @@ $('go').onclick=async()=>{$('go').disabled=true;
    if(e.name=='NotAllowedError'||e.name=='SecurityError')throw e;canAR=false;intro('La realtà aumentata completa non è partita. Premi ancora per usare la versione semplice.')}}
   else await startCam()}catch(e){intro(why(e))}
  $('go').disabled=false};
+$('adjb').onclick=()=>{const v=$('adj').hidden;$('adj').hidden=!v;$('adjb').setAttribute('aria-expanded',v);$('adjb').textContent=v?'Nascondi':'Regola';$('depth').style.display=mode=='ar'?'':'none'};
+// Corregge la distanza lungo la linea di vista: sullo schermo resta nello stesso punto
+function profondita(k){if(mode!='ar'||!placed)return;const e=new THREE.Vector3().setFromMatrixPosition(ren.xr.getCamera().matrixWorld),v=holder.position.clone().sub(e),d=THREE.MathUtils.clamp(v.length()*k,.15,8);
+ holder.position.copy(e).add(v.setLength(d));dropAnchor();tentativi=1;wantAnchor=true;dist=d;
+ say(rig.nome+' è a '+metri()+'. Muoviti di lato: se ti viene dietro premi Più vicino, se va al contrario Più lontano.')}
+$('near').onclick=()=>profondita(.93);$('far').onclick=()=>profondita(1/.93);
 $('move').onclick=()=>{if(mode=='ar'){hush();dropAnchor();letti.length=0;ready(false);placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
 $('end').onclick=()=>{if(session){memo('chiusura');hush();session.end().catch(guasto)}else{stream?.getTracks().forEach(x=>x.stop());stream=null;intro('Puoi riaprire la fotocamera quando vuoi.')}};
 // I tocchi sui comandi non devono posizionare Fluffy
@@ -284,13 +351,13 @@ ren.setAnimationLoop((ms,frame)=>{
  if(mode=='cam')holder.rotation.set(tilt,spin,0);
  if(mode=='ar'&&frame&&!placed){const dove=bersaglio(frame);
   ring.visible=!!dove;if(dove){cerchio(dove);say(saldo?'Superficie a '+metri()+' da te. Se è giusto, tocca lo schermo.':'Tieni il telefono puntato lì ancora un momento…')}
-  else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, Fluffy appare davanti a te.');else say(hint)}
+  else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, '+rig.nome+' appare davanti a te.');else say(hint)}
  if(mode=='ar'&&frame&&placed)keep(frame);
- if(mode=='ar'&&ms-diagT>400){diagT=ms;$('diag').textContent='v4'+(placed?' · ancora '+(stato||'…')+(incerto?' · posizione incerta: inquadra meglio la stanza':''):'')+(errore?' · errore: '+errore:'')}
+ if(mode=='ar'&&ms-diagT>400){diagT=ms;$('diag').textContent='v6'+(placed?' · ancora '+(stato||'…')+(incerto?' · posizione incerta: inquadra meglio la stanza':''):'')+(errore?' · errore: '+errore:'')}
  ren.render(scene,cam)});
-intro();
+scegli(chi,false);intro();
 try{canAR=!!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar'))}catch(e){}
-say(canAR?'Questo dispositivo supporta la realtà aumentata: Fluffy resterà fermo nella stanza e potrai girarci intorno.':'Qui la realtà aumentata completa non è disponibile: vedrai Fluffy sopra la fotocamera, e lo giri con il dito.');
+say(canAR?'Scegli con chi parlare: potrai metterlo nella stanza e girarci intorno.':'Scegli con chi parlare. Qui la realtà aumentata completa non è disponibile: lo vedrai sopra la fotocamera.');
 $('go').disabled=false;
 if(caduta)say('La volta scorsa la pagina si è interrotta ('+caduta+'). Scrivilo a chi la sta sistemando, poi riprova pure.');
 </script></body></html>
