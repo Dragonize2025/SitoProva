@@ -200,9 +200,25 @@ function intro(t){hush();mode='intro';holder.visible=true;holder.position.set(0,
  if(t)say(t)}
 function live(m){mode=m;resize();$('title').hidden=$('go').hidden=$('look').hidden=true;$('tools').hidden=false;holder.scale.setScalar(size())}
 const hint='Muovi piano il telefono inquadrando il pavimento o un tavolo.';
+// Ancora: tiene Fluffy agganciato alla superficie vera quando il telefono corregge la propria posizione
+let anchor=null,anchorJob=0,wantAnchor=false,offset=null,lastMs=0;const aM=new THREE.Matrix4(),aT=new THREE.Vector3();
+function dropAnchor(){anchorJob++;wantAnchor=false;offset=null;try{anchor?.delete()}catch(e){}anchor=null}
+function keep(frame,ms){
+ const ref=ren.xr.getReferenceSpace(),dt=Math.min(.1,(ms-lastMs)/1000);lastMs=ms;
+ if(wantAnchor){wantAnchor=false;const job=anchorJob;let p=null;
+  try{const h=source&&frame.getHitTestResults(source)[0],q=h?.createAnchor&&h.getPose(ref);
+   if(q&&aT.setFromMatrixPosition(aM.fromArray(q.transform.matrix)).distanceTo(holder.position)<.4)p=h.createAnchor();
+   else if(frame.createAnchor){const v=holder.position;p=frame.createAnchor(new XRRigidTransform({x:v.x,y:v.y,z:v.z}),ref)}}catch(e){}
+  p?.then(a=>{if(job==anchorJob)anchor=a;else a.delete()}).catch(()=>{})}
+ if(!anchor)return;let pose=null;try{pose=frame.getPose(anchor.anchorSpace,ref)}catch(e){}
+ if(!pose)return;aM.fromArray(pose.transform.matrix);
+ if(!offset){offset=holder.position.clone().applyMatrix4(aM.clone().invert());return}
+ aT.copy(offset).applyMatrix4(aM);const d=aT.distanceTo(holder.position);
+ // Sotto il millimetro e mezzo è solo rumore; gli scarti grandi si seguono subito, gli altri con dolcezza
+ if(d>.15)holder.position.copy(aT);else if(d>.0015)holder.position.lerp(aT,1-Math.exp(-dt*10))}
 async function startAR(){
- session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['hit-test','dom-overlay'],domOverlay:{root:$('ui')}});
- session.addEventListener('end',()=>{source=null;session=null;placed=false;intro('Sessione chiusa. Puoi riaprire la fotocamera quando vuoi.')});
+ session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['hit-test','anchors','dom-overlay'],domOverlay:{root:$('ui')}});
+ session.addEventListener('end',()=>{source=null;session=null;placed=false;dropAnchor();intro('Sessione chiusa. Puoi riaprire la fotocamera quando vuoi.')});
  session.addEventListener('select',()=>{if(!placed)place();else react()});
  await ren.xr.setSession(session);
  live('ar');$('move').textContent='Sposta';placed=false;holder.visible=false;ready(false);searchT=performance.now();say(hint);
@@ -211,7 +227,7 @@ function place(){const c=ren.xr.getCamera(),p=new THREE.Vector3().setFromMatrixP
  if(ring.visible)holder.position.setFromMatrixPosition(ring.matrix);
  else{const d=new THREE.Vector3(0,0,-1).transformDirection(c.matrixWorld);holder.position.copy(p).addScaledVector(d,1.2);holder.position.y-=size()/2}
  holder.rotation.y=Math.atan2(p.x-holder.position.x,p.z-holder.position.z);
- holder.visible=true;placed=true;turn=0;next=1;ring.visible=false;ready(true);setTimeout(react,500);say('Premi il pulsante e parlagli. Se lo tocchi, si muove.')}
+ holder.visible=true;placed=true;dropAnchor();wantAnchor=true;turn=0;next=1;ring.visible=false;ready(true);setTimeout(react,500);say('Premi il pulsante e parlagli. Se lo tocchi, si muove.')}
 async function startCam(){
  if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(new Error,{name:'NoCamera'});
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
@@ -227,7 +243,7 @@ $('go').onclick=async()=>{$('go').disabled=true;
    if(e.name=='NotAllowedError'||e.name=='SecurityError')throw e;canAR=false;intro('La realtà aumentata completa non è partita. Premi ancora per usare la versione semplice.')}}
   else await startCam()}catch(e){intro(why(e))}
  $('go').disabled=false};
-$('move').onclick=()=>{if(mode=='ar'){hush();ready(false);placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
+$('move').onclick=()=>{if(mode=='ar'){hush();dropAnchor();ready(false);placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
 $('end').onclick=()=>{if(session)session.end();else{stream?.getTracks().forEach(x=>x.stop());stream=null;intro('Puoi riaprire la fotocamera quando vuoi.')}};
 // I tocchi sui comandi non devono posizionare Fluffy
 $('tools').addEventListener('beforexrselect',e=>e.preventDefault());
@@ -240,6 +256,7 @@ ren.setAnimationLoop((ms,frame)=>{
  if(mode=='ar'&&frame&&!placed){const hit=source&&frame.getHitTestResults(source)[0],pose=hit&&hit.getPose(ren.xr.getReferenceSpace());
   ring.visible=!!pose;if(pose){ring.matrix.fromArray(pose.transform.matrix);say('Tocca lo schermo per mettere Fluffy sul cerchio.')}
   else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, Fluffy appare davanti a te.');else say(hint)}
+ if(mode=='ar'&&frame&&placed)keep(frame,ms);
  ren.render(scene,cam)});
 intro();
 try{canAR=!!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar'))}catch(e){}
