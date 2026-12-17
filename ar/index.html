@@ -18,6 +18,7 @@ label{display:block;text-shadow:0 1px 5px #000}input{display:block;width:100%;he
 #tools{display:grid;gap:12px}#talk{background:#ff7a5c;color:#2a0a02;min-height:60px;font-size:19px}#talk:disabled{opacity:.6}
 #talk.on{background:#eafcfb;color:#12303a}
 #write{display:flex;gap:8px;margin:0}#text{flex:1;min-width:0;height:52px;border:0;border-radius:26px;padding:0 18px;font:17px system-ui,sans-serif;background:#eafcfb;color:#12303a}
+#diag{margin:0;font-size:13px;opacity:.85;text-shadow:0 1px 3px #000}
 #msg{max-height:32vh;overflow:hidden}
 [hidden]{display:none!important}
 </style></head><body>
@@ -31,6 +32,7 @@ label{display:block;text-shadow:0 1px 5px #000}input{display:block;width:100%;he
  <div id="tools" hidden>
   <button id="talk">Parla con Fluffy</button>
   <form id="write" hidden><input id="text" type="text" maxlength="300" autocomplete="off" aria-label="Scrivi a Fluffy" placeholder="Scrivi a Fluffy"><button>Invia</button></form>
+  <p id="diag"></p>
   <label for="size"><span id="lab">Altezza: 30 cm</span><input id="size" type="range" min="10" max="200" value="30"></label>
   <div class="row"><button id="look2">Linee</button><button id="move">Sposta</button><button id="end">Chiudi</button></div>
  </div>
@@ -42,6 +44,11 @@ window.slow=setTimeout(()=>{document.getElementById('msg').textContent='La parte
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 clearTimeout(window.slow);
+// Stato e ultimo errore: servono per capire cosa succede sul telefono
+let errore='',fase='';const memo=v=>{try{v?sessionStorage.setItem('fluffyFase',v):sessionStorage.removeItem('fluffyFase')}catch(e){}};
+let caduta='';try{caduta=sessionStorage.getItem('fluffyFase')||''}catch(e){}memo('');
+const guasto=e=>{errore=String(e?.message||e).slice(0,160)};
+addEventListener('error',e=>guasto(e.error||e.message));addEventListener('unhandledrejection',e=>guasto(e.reason));
 const $=i=>document.getElementById(i),say=t=>{$('msg').textContent=t};
 const ren=new THREE.WebGLRenderer({canvas:$('gl'),alpha:true,antialias:true});
 ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.xr.enabled=true;ren.xr.setReferenceSpaceType('local');
@@ -115,8 +122,7 @@ function animate(ms){
  // Guarda verso chi lo inquadra, e se serve si gira
  const c=ren.xr.isPresenting?ren.xr.getCamera():cam;eye.setFromMatrixPosition(c.matrixWorld);jelly.worldToLocal(eye);
  const w=Math.atan2(eye.x,eye.z),wrap=a=>Math.atan2(S(a),Math.cos(a));
- if(mode!='cam'&&Math.abs(wrap(w-turn))>.75)turn+=wrap(w-turn)*.04;
- yaw+=(clamp(wrap(w-turn),.8)-yaw)*.08;nod+=(clamp(Math.atan2(eye.y-.65,Math.hypot(eye.x,eye.z)),.5)-nod)*.08;
+ const lato=wrap(w-turn);yaw+=((Math.abs(lato)>1.9?0:clamp(lato,.8))-yaw)*.06;nod+=(clamp(Math.atan2(eye.y-.65,Math.hypot(eye.x,eye.z)),.5)-nod)*.08;
  head.rotation.set(-nod-(talk=='pensa'?.22:0),yaw,tiltZ);
  const b=t%3.7,bl=act=='risata'?.18:b<.14?Math.max(.08,Math.abs(b-.07)/.07):1;eyes.forEach(e=>e.scale.y=bl);
  mouth.scale.y=.05+.8*open;mouth.visible=open>.08;smile.visible=!mouth.visible;
@@ -201,27 +207,35 @@ function intro(t){hush();mode='intro';holder.visible=true;holder.position.set(0,
 function live(m){mode=m;resize();$('title').hidden=$('go').hidden=$('look').hidden=true;$('tools').hidden=false;holder.scale.setScalar(size())}
 const hint='Muovi piano il telefono inquadrando il pavimento o un tavolo.';
 // Ancora: tiene Fluffy agganciato alla superficie vera quando il telefono corregge la propria posizione
-let anchor=null,anchorJob=0,wantAnchor=false,offset=null,lastMs=0;const aM=new THREE.Matrix4(),aT=new THREE.Vector3();
-function dropAnchor(){anchorJob++;wantAnchor=false;offset=null;try{anchor?.delete()}catch(e){}anchor=null}
-function keep(frame,ms){
- const ref=ren.xr.getReferenceSpace(),dt=Math.min(.1,(ms-lastMs)/1000);lastMs=ms;
- if(wantAnchor){wantAnchor=false;const job=anchorJob;let p=null;
+let diagT=0,anchor=null,anchorJob=0,wantAnchor=false,offset=null,stato='',incerto=false;const aM=new THREE.Matrix4(),aT=new THREE.Vector3();
+// A sessione chiusa l'ancora non esiste più: va solo dimenticata, non cancellata
+function dropAnchor(chiusa){anchorJob++;wantAnchor=false;offset=null;const a=anchor;anchor=null;stato='';if(a&&!chiusa)try{a.delete()}catch(e){}}
+function keep(frame){
+ const ref=ren.xr.getReferenceSpace();
+ try{incerto=!!frame.getViewerPose(ref)?.emulatedPosition}catch(e){}
+ if(wantAnchor){wantAnchor=false;const job=anchorJob;let p=null;stato='in corso';
   try{const h=source&&frame.getHitTestResults(source)[0],q=h?.createAnchor&&h.getPose(ref);
-   if(q&&aT.setFromMatrixPosition(aM.fromArray(q.transform.matrix)).distanceTo(holder.position)<.4)p=h.createAnchor();
-   else if(frame.createAnchor){const v=holder.position;p=frame.createAnchor(new XRRigidTransform({x:v.x,y:v.y,z:v.z}),ref)}}catch(e){}
-  p?.then(a=>{if(job==anchorJob)anchor=a;else a.delete()}).catch(()=>{})}
+   if(q&&aT.setFromMatrixPosition(aM.fromArray(q.transform.matrix)).distanceTo(holder.position)<.25)p=h.createAnchor();
+   else if(frame.createAnchor){const v=holder.position;p=frame.createAnchor(new XRRigidTransform({x:v.x,y:v.y,z:v.z}),ref)}
+   else stato='non disponibile'}catch(e){stato='non riuscita ('+e.name+')'}
+  p?.then(a=>{if(job==anchorJob){anchor=a;stato='attiva'}else try{a.delete()}catch(e){}}).catch(e=>{if(job==anchorJob)stato='non riuscita ('+e.name+')'})}
  if(!anchor)return;let pose=null;try{pose=frame.getPose(anchor.anchorSpace,ref)}catch(e){}
- if(!pose)return;aM.fromArray(pose.transform.matrix);
+ if(!pose){stato='persa';return}stato='attiva';aM.fromArray(pose.transform.matrix);
  if(!offset){offset=holder.position.clone().applyMatrix4(aM.clone().invert());return}
- aT.copy(offset).applyMatrix4(aM);const d=aT.distanceTo(holder.position);
- // Sotto il millimetro e mezzo è solo rumore; gli scarti grandi si seguono subito, gli altri con dolcezza
- if(d>.15)holder.position.copy(aT);else if(d>.0015)holder.position.lerp(aT,1-Math.exp(-dt*10))}
+ holder.position.copy(offset).applyMatrix4(aM)}
+// Media degli ultimi rilevamenti: il cerchio non balla e Fluffy parte dal punto giusto
+const letti=[];let saldo=false;
+function cerchio(m){aT.setFromMatrixPosition(aM.fromArray(m));
+ if(letti.length&&letti[letti.length-1].distanceTo(aT)>.12)letti.length=0;letti.push(aT.clone());if(letti.length>20)letti.shift();
+ const c=letti.reduce((a,v)=>a.add(v),new THREE.Vector3()).divideScalar(letti.length);
+ saldo=letti.length>=15&&letti.every(v=>v.distanceTo(c)<.02);
+ ring.matrix.copy(aM).setPosition(c);ring.material.color.set(saldo?'#8dff9a':'#ffb35c')}
 async function startAR(){
  session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['hit-test','anchors','dom-overlay'],domOverlay:{root:$('ui')}});
- session.addEventListener('end',()=>{source=null;session=null;placed=false;dropAnchor();intro('Sessione chiusa. Puoi riaprire la fotocamera quando vuoi.')});
+ session.addEventListener('end',()=>{source=null;session=null;placed=false;memo('');dropAnchor(true);intro('Sessione chiusa. Puoi riaprire la fotocamera quando vuoi.')});
  session.addEventListener('select',()=>{if(!placed)place();else react()});
  await ren.xr.setSession(session);
- live('ar');$('move').textContent='Sposta';placed=false;holder.visible=false;ready(false);searchT=performance.now();say(hint);
+ live('ar');memo('uso');letti.length=0;$('move').textContent='Sposta';placed=false;holder.visible=false;ready(false);searchT=performance.now();say(hint);
  try{const v=await session.requestReferenceSpace('viewer');source=await session.requestHitTestSource({space:v})}catch(e){source=null}}
 function place(){const c=ren.xr.getCamera(),p=new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
  if(ring.visible)holder.position.setFromMatrixPosition(ring.matrix);
@@ -243,8 +257,8 @@ $('go').onclick=async()=>{$('go').disabled=true;
    if(e.name=='NotAllowedError'||e.name=='SecurityError')throw e;canAR=false;intro('La realtà aumentata completa non è partita. Premi ancora per usare la versione semplice.')}}
   else await startCam()}catch(e){intro(why(e))}
  $('go').disabled=false};
-$('move').onclick=()=>{if(mode=='ar'){hush();dropAnchor();ready(false);placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
-$('end').onclick=()=>{if(session)session.end();else{stream?.getTracks().forEach(x=>x.stop());stream=null;intro('Puoi riaprire la fotocamera quando vuoi.')}};
+$('move').onclick=()=>{if(mode=='ar'){hush();dropAnchor();letti.length=0;ready(false);placed=false;holder.visible=false;searchT=performance.now();say(hint)}else{holder.position.set(0,-.1,-.95);turn=0;spin=tilt=0}};
+$('end').onclick=()=>{if(session){memo('chiusura');hush();session.end().catch(guasto)}else{stream?.getTracks().forEach(x=>x.stop());stream=null;intro('Puoi riaprire la fotocamera quando vuoi.')}};
 // I tocchi sui comandi non devono posizionare Fluffy
 $('tools').addEventListener('beforexrselect',e=>e.preventDefault());
 let drag=null,far=0;$('gl').onpointerdown=e=>{drag=[e.clientX,e.clientY];far=0};addEventListener('pointerup',()=>{if(drag&&far<12&&mode!='ar')react();drag=null});addEventListener('pointercancel',()=>drag=null);
@@ -254,12 +268,14 @@ ren.setAnimationLoop((ms,frame)=>{
  animate(ms);
  if(mode=='cam')holder.rotation.set(tilt,spin,0);
  if(mode=='ar'&&frame&&!placed){const hit=source&&frame.getHitTestResults(source)[0],pose=hit&&hit.getPose(ren.xr.getReferenceSpace());
-  ring.visible=!!pose;if(pose){ring.matrix.fromArray(pose.transform.matrix);say('Tocca lo schermo per mettere Fluffy sul cerchio.')}
+  ring.visible=!!pose;if(pose){cerchio(pose.transform.matrix);say(saldo?'Cerchio verde: tocca lo schermo per mettere Fluffy qui.':'Tieni il telefono puntato lì ancora un momento…')}
   else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, Fluffy appare davanti a te.');else say(hint)}
- if(mode=='ar'&&frame&&placed)keep(frame,ms);
+ if(mode=='ar'&&frame&&placed)keep(frame);
+ if(mode=='ar'&&ms-diagT>400){diagT=ms;$('diag').textContent='v3'+(placed?' · ancora '+(stato||'…')+(incerto?' · posizione incerta: inquadra meglio la stanza':''):'')+(errore?' · errore: '+errore:'')}
  ren.render(scene,cam)});
 intro();
 try{canAR=!!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar'))}catch(e){}
 say(canAR?'Questo dispositivo supporta la realtà aumentata: Fluffy resterà fermo nella stanza e potrai girarci intorno.':'Qui la realtà aumentata completa non è disponibile: vedrai Fluffy sopra la fotocamera, e lo giri con il dito.');
 $('go').disabled=false;
+if(caduta)say('La volta scorsa la pagina si è interrotta ('+caduta+'). Scrivilo a chi la sta sistemando, poi riprova pure.');
 </script></body></html>
