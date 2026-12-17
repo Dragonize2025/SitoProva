@@ -129,7 +129,7 @@ const earsS=[-1,1].map(x=>{const p=pivot(hS,x*.205,.215,-.03);part(p,['k',.055,.
 // Fumo: sferette che salgono e svaniscono
 const fumo=Array.from({length:30},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false}));m.visible=false;m.v=new THREE.Vector3();jelly.add(m);return m});
 const fA=new THREE.Vector3(),fB=new THREE.Vector3();let ultimoFumo=0,tFumo=0;
-function sbuffo(n,forza,colore='#c9d2d6',r=.03){hS.updateWorldMatrix(true,false);fA.set(0,.1,.28);hS.localToWorld(fA);jelly.worldToLocal(fA);fB.set(0,.1,0);hS.localToWorld(fB);jelly.worldToLocal(fB);fB.subVectors(fA,fB).normalize();
+function sbuffo(n,forza,colore='#c9d2d6',r=.03){const h=rig.head,mu=rig.muso||[0,.1,.28];h.updateWorldMatrix(true,false);fA.set(...mu);h.localToWorld(fA);jelly.worldToLocal(fA);fB.set(0,mu[1],0);h.localToWorld(fB);jelly.worldToLocal(fB);fB.subVectors(fA,fB).normalize();
  for(const m of fumo){if(n<=0)break;if(m.visible)continue;n--;m.visible=true;m.vita=0;m.dura=.7+Math.random()*.7;m.r=r*(.7+Math.random()*.7);m.position.copy(fA);m.v.copy(fB).multiplyScalar(forza*(.6+Math.random()*.6));m.v.x+=(Math.random()-.5)*.12;m.v.y+=.04+Math.random()*.1;m.material.color.set(colore)}}
 function muoviFumo(dt){for(const m of fumo)if(m.visible){m.vita+=dt;const k=m.vita/m.dura;if(k>=1){m.visible=false;continue}m.v.multiplyScalar(1-1.8*dt);m.v.y+=.12*dt;m.position.addScaledVector(m.v,dt);m.scale.setScalar(m.r*(.5+1.9*k));m.material.opacity=.62*(1-k)*Math.min(1,k*8)}}
 
@@ -137,10 +137,42 @@ function muoviFumo(dt){for(const m of fumo)if(m.visible){m.vita+=dt;const k=m.vi
 const CHARS={
  fluffy:{nome:'Fluffy',toy,bodyG,arms,head,eyes,mouth,smile,ears,flap:(a,i,f)=>a.rotation.set(.1,0,(i?-1:1)*(.28+f)),pitch:1.65,rate:1.05,names:['salto','saluto','giro','risata']},
  smoky:{nome:'Smoky',toy:toyS,bodyG:bS,arms:armsS,head:hS,eyes:eyesS,mouth:mouthS,smile:smileS,ears:earsS,flap:(a,i,f)=>a.rotation.set(0,0,(i?1:-1)*f*.9),pitch:.8,rate:1,names:['volo','fuoco','paura','risata']}};
+/* ---------- Modelli veri con scheletro (fluffy.glb e smoky.glb accanto a questa pagina) ---------- */
+const VERI={};
+async function leggiGlb(url){
+ const r=await fetch(url);if(!r.ok)throw Error(url+' '+r.status);const b=await r.arrayBuffer(),v=new DataView(b);if(v.getUint32(0,true)!=0x46546C67)throw Error(url+' non valido');
+ const nj=v.getUint32(12,true),j=JSON.parse(new TextDecoder().decode(new Uint8Array(b,20,nj))),o=28+nj;
+ const T={5126:Float32Array,5123:Uint16Array,5121:Uint8Array},S={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
+ const leggi=i=>{const a=j.accessors[i],w=j.bufferViews[a.bufferView];return new THREE.BufferAttribute(new T[a.componentType](b,o+w.byteOffset,a.count*S[a.type]),S[a.type],!!a.normalized)};
+ const p=j.meshes[0].primitives[0],g=new THREE.BufferGeometry();
+ for(const[k,n]of[['POSITION','position'],['NORMAL','normal'],['TEXCOORD_0','uv'],['JOINTS_0','skinIndex'],['WEIGHTS_0','skinWeight']])g.setAttribute(n,leggi(p.attributes[k]));g.setIndex(leggi(p.indices));
+ const w=j.bufferViews[j.images[0].bufferView],u=URL.createObjectURL(new Blob([new Uint8Array(b,o+w.byteOffset,w.byteLength)],{type:'image/jpeg'}));
+ const map=await new THREE.TextureLoader().loadAsync(u);URL.revokeObjectURL(u);map.flipY=false;map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
+ const ids=j.skins[0].joints,ossa=ids.map(i=>{const q=new THREE.Bone();q.name=j.nodes[i].name;q.position.fromArray(j.nodes[i].translation);return q});
+ ids.forEach((i,k)=>(j.nodes[i].children||[]).forEach(c=>ossa[k].add(ossa[ids.indexOf(c)])));
+ const m=new THREE.SkinnedMesh(g,new THREE.MeshStandardMaterial({map,roughness:.92,side:THREE.DoubleSide}));m.frustumCulled=false;m.add(ossa[0]);ossa[0].updateMatrixWorld(true);m.bind(new THREE.Skeleton(ossa));
+ const t=new THREE.Group();t.add(m);t.visible=false;jelly.add(t);const o2={};ossa.forEach(q=>o2[q.name]=q);return{toy:t,o:o2}}
+// Palpebre e bocca: si appoggiano sopra quelle disegnate nella texture
+function viso(testa,quota,pelo,occhi,raggio,bocca,largo){
+ const giu=q=>[q[0],q[1]-quota[1],q[2]-quota[2]],mat=new THREE.MeshStandardMaterial({color:pelo,roughness:.95}),nero=new THREE.MeshStandardMaterial({color:'#1b1418',roughness:.6});
+ const eyes=occhi.map(q=>{const p=pivot(testa,...giu(q)),a=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),mat),r=new THREE.Mesh(new THREE.TorusGeometry(raggio[0]*.8,.0042,10,24,Math.PI),nero);
+  a.scale.set(raggio[0],raggio[1],raggio[2]);a.position.z=-.004;r.position.set(0,-.002,raggio[2]*.9);r.scale.y=.45;r.rotation.z=Math.PI;p.add(a,r);p.rotation.y=Math.sign(q[0])*raggio[3];p.visible=false;
+  return{scale:{set y(v){p.visible=v<.5}}}});
+ const b=pivot(testa,...giu(bocca)),m=new THREE.Mesh(new THREE.SphereGeometry(.03,24,16),new THREE.MeshStandardMaterial({color:'#6d1a2c',roughness:.75}));m.scale.set(largo,.05,.35);b.add(m);m.position.z=.001;
+ return{eyes,mouth:m,smile:{visible:true}}}
+// Oltre l'orizzontale il braccio rallenta, così non entra nella testa
+const braccio=(q,a)=>({rotation:{set z(v){const m=Math.abs(v);q.rotation.z=Math.sign(v)*(m>1.5?1.5+(m-1.5)*.45:m)+a}}});
+async function caricaVero(c){if(VERI[c])return;const d=await leggiGlb(c+'.glb'),o=d.o,base=CHARS[c];let v;
+ if(c=='fluffy'){v=viso(o.testa,[0,.4351,-.02],'#c06a2b',[[-.0929,.6396,.199],[.0929,.6396,.199]],[.029,.038,.012,.35],[0,.5456,.2235],.95);
+  VERI[c]={...base,...v,toy:d.toy,bodyG:o.corpo,head:o.testa,arms:[braccio(o.braccioS,.98),braccio(o.braccioD,-.98)],ears:[o.orecchioS,o.orecchioD],flap:(a,i,f)=>a.rotation.set(0,0,(i?-1:1)*f)}}
+ else{v=viso(o.testa,[0,.5,.048],'#35a06c',[[-.0978,.7193,.273],[.1,.7193,.274]],[.032,.043,.013,.3],[0,.5853,.311],1.25);
+  VERI[c]={...base,...v,toy:d.toy,bodyG:o.corpo,head:o.testa,arms:[braccio(o.braccioS,1.02),braccio(o.braccioD,-1.02)],ears:[],flap(){},ali:[o.alaS,o.alaD],coda:[o.coda0,o.coda1,o.coda2,o.coda3],muso:[0,.075,.28]}}
+ if(chi==c)monta()}
+const fallito={};function monta(){const v=!lines&&VERI[chi],attesa=!v&&!lines&&!fallito[chi];rig=v||CHARS[chi];$('title').textContent=(attesa?'Arriva ':'Parla con ')+rig.nome+(attesa?'…':'');for(const k in CHARS)CHARS[k].toy.visible=false;for(const k in VERI)VERI[k].toy.visible=false;rig.toy.visible=!attesa}
 let chi='fluffy',rig=CHARS.fluffy;try{const c=localStorage.getItem('personaggio');if(CHARS[c])chi=c}catch(e){}
 const altro=()=>CHARS[chi=='fluffy'?'smoky':'fluffy'];
 let lines=false;
-function style(v){lines=v;solids.forEach(m=>m.visible=!v);wires.forEach(m=>m.visible=v);$('look2').textContent=v?'Normale':'Linee'}
+function style(v){lines=v;solids.forEach(m=>m.visible=!v);wires.forEach(m=>m.visible=v);monta();$('look2').textContent=v?'Normale':'Linee'}
 $('look2').onclick=()=>style(!lines);
 // Reazioni al tocco, una dopo l'altra
 let act=null,t0=0,next=1,yaw=0,nod=0,turn=0;
@@ -168,7 +200,8 @@ function animate(ms){
  rig.toy.position.set(trema,y,0);rig.bodyG.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq));rig.toy.rotation.y=turn+spinY;
  rig.arms[0].rotation.z=-.32-.05*br-up;rig.arms[1].rotation.z=.32+.05*br+Math.max(up,wave);
  rig.ears.forEach((e,i)=>rig.flap(e,i,flop));tail.rotation.z=.1*S(t*1.8);
- if(chi=='smoky'){aliS.forEach(p=>p.rotation.set(0,.42+ali,.08*S(t*1.9)));codaS.forEach((p,i)=>p.rotation.set(i?.16:-.12,(i?-.2:-.35)+.09*S(t*1.7-i*.6),0));browS.forEach((p,i)=>p.rotation.z=(i?1:-1)*(talk=='ascolta'?-.15:ciglia))}
+ if(rig.ali){rig.ali.forEach((p,i)=>p.rotation.set(0,(i?1:-1)*(.1+ali*.75),(i?1:-1)*.06*S(t*1.9)));rig.coda.forEach((p,i)=>p.rotation.y=.1*S(t*1.7-i*.7))}
+ else if(chi=='smoky'){aliS.forEach(p=>p.rotation.set(0,.42+ali,.08*S(t*1.9)));codaS.forEach((p,i)=>p.rotation.set(i?.16:-.12,(i?-.2:-.35)+.09*S(t*1.7-i*.6),0));browS.forEach((p,i)=>p.rotation.z=(i?1:-1)*(talk=='ascolta'?-.15:ciglia))}
  muoviFumo(dt);
  // Guarda verso chi lo inquadra, e se serve si gira
  const c=ren.xr.isPresenting?ren.xr.getCamera():cam;eye.setFromMatrixPosition(c.matrixWorld);jelly.worldToLocal(eye);
@@ -244,9 +277,9 @@ function listen(){hush();if(!SR)return typing('Questo browser non riconosce la v
 $('talk').onclick=()=>{if(talk=='ascolta')rec?.stop();else if(talk=='parla')hush();else listen()};
 $('write').onsubmit=e=>{e.preventDefault();const q=$('text').value.trim();if(q&&talk!='pensa'){$('text').value='';$('text').blur();hush();ask(q)}};
 synth?.getVoices();addEventListener('pagehide',hush);
-function scegli(c,mossa=true){hush();chi=c;rig=CHARS[c];storia=STORIE[c];act=null;next=0;for(const k in CHARS)CHARS[k].toy.visible=k==c;fumo.forEach(m=>m.visible=false);
+function scegli(c,mossa=true){hush();chi=c;monta();storia=STORIE[c];act=null;next=0;caricaVero(c).catch(e=>{guasto(e);fallito[c]=true;if(chi==c)monta()});fumo.forEach(m=>m.visible=false);
  try{localStorage.setItem('personaggio',c)}catch(e){}
- document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w==c));$('title').textContent='Parla con '+rig.nome;$('swap').textContent='Chiama '+altro().nome;
+ document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w==c));$('swap').textContent='Chiama '+altro().nome;
  $('text').placeholder='Scrivi a '+rig.nome;$('text').setAttribute('aria-label','Scrivi a '+rig.nome);state('');if(mossa)react()}
 $('who').onclick=e=>{const c=e.target.dataset.w;if(c)scegli(c)};
 $('swap').onclick=()=>{scegli(chi=='fluffy'?'smoky':'fluffy');say('Ecco '+rig.nome+'!')};
@@ -353,7 +386,7 @@ ren.setAnimationLoop((ms,frame)=>{
   ring.visible=!!dove;if(dove){cerchio(dove);say(saldo?'Superficie a '+metri()+' da te. Se è giusto, tocca lo schermo.':'Tieni il telefono puntato lì ancora un momento…')}
   else if(ms-searchT>9000)say('Non trovo una superficie: serve più luce o un piano non liscio. Se tocchi, '+rig.nome+' appare davanti a te.');else say(hint)}
  if(mode=='ar'&&frame&&placed)keep(frame);
- if(mode=='ar'&&ms-diagT>400){diagT=ms;$('diag').textContent='v6'+(placed?' · ancora '+(stato||'…')+(incerto?' · posizione incerta: inquadra meglio la stanza':''):'')+(errore?' · errore: '+errore:'')}
+ if(mode=='ar'&&ms-diagT>400){diagT=ms;$('diag').textContent='v7'+(placed?' · ancora '+(stato||'…')+(incerto?' · posizione incerta: inquadra meglio la stanza':''):'')+(errore?' · errore: '+errore:'')}
  ren.render(scene,cam)});
 scegli(chi,false);intro();
 try{canAR=!!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar'))}catch(e){}
